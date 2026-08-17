@@ -569,8 +569,9 @@ function renderNeedsAdmin(area){
     return;
   }
   const getNeed = (shiftId, weekday, role) => STATE.shiftNeeds.find(n=>n.ShiftID===shiftId && String(n.Weekday)===String(weekday) && n.Role===role);
+  const rolesInUse = STATE.roles.filter(r=>STATE.staff.some(s=>(s.Roles||'').split(',').includes(r.Name)));
   const rows = [];
-  STATE.shifts.forEach(s=>{ STATE.roles.forEach(r=>{ rows.push({shift:s, role:r}); }); });
+  STATE.shifts.forEach(s=>{ rolesInUse.forEach(r=>{ rows.push({shift:s, role:r}); }); });
   const getCode = (shiftId, role) => { const c = STATE.shiftRoleCodes.find(x=>x.ShiftID===shiftId && x.Role===role); return c? c.Code : ''; };
 
   area.innerHTML = `
@@ -582,13 +583,17 @@ function renderNeedsAdmin(area){
     </div>
     <div class="card">
       <h2>各班別・各職位・各星期 人力需求</h2>
-      <p class="hint">格式：最少人力 / 理想人力。沒用到的職位留 0 即可。週日店休不用設定。</p>
+      <p class="hint">格式：最少人力 / 理想人力。想每天都設同一個數字，可以用每列左邊的「快速套用」，填完再手動改例外的那一天（例如週六人數不同）。</p>
       <div style="overflow-x:auto;">
-      <table class="grid"><thead><tr><th>班別 / 職位</th>${WEEKDAYS.slice(0,6).map(w=>`<th>週${w}</th>`).join('')}</tr></thead>
+      <table class="grid"><thead><tr><th>班別 / 職位</th><th>快速套用</th>${WEEKDAYS.slice(0,6).map(w=>`<th>週${w}</th>`).join('')}</tr></thead>
       <tbody>
       ${rows.map(({shift,role})=>`
-        <tr>
+        <tr data-row-shift="${shift.ShiftID}" data-row-role="${role.Name}">
           <td style="text-align:left;font-weight:700;font-size:12px;">${shift.Name}<br><span style="color:var(--muted);font-weight:500;">${role.Name}</span></td>
+          <td>
+            <input type="number" min="0" style="width:44px;padding:4px;font-size:12px;margin:0;" class="quickFillInput" placeholder="人數">
+            <button type="button" class="btn ghost quickFillBtn" style="padding:4px 8px;font-size:11px;margin-top:4px;">套用</button>
+          </td>
           ${[0,1,2,3,4,5].map(wd=>{
             const n = getNeed(shift.ShiftID, wd, role.Name);
             return `<td><input type="number" min="0" style="width:38px;margin:0 1px;padding:4px;font-size:12px;" data-shift="${shift.ShiftID}" data-wd="${wd}" data-role="${role.Name}" data-f="min" value="${n?n.MinStaff:0}">
@@ -601,6 +606,16 @@ function renderNeedsAdmin(area){
       <button class="btn primary" id="saveNeedsBtn" style="margin-top:14px;">儲存人力需求</button>
     </div>
   `;
+
+  [...area.querySelectorAll('tr[data-row-shift]')].forEach(tr=>{
+    const btn = tr.querySelector('.quickFillBtn');
+    const input = tr.querySelector('.quickFillInput');
+    btn.onclick = ()=>{
+      const v = parseInt(input.value);
+      if(isNaN(v)){ toast('請先輸入人數'); return; }
+      [...tr.querySelectorAll('input[data-f]')].forEach(cell=>{ cell.value = v; });
+    };
+  });
   document.getElementById('saveNeedsBtn').onclick = async ()=>{
     const inputs = [...area.querySelectorAll('input[data-shift]')];
     const map = {};
