@@ -232,7 +232,7 @@ function cycleWorkingWeeks(cycleStart){
 
 /* ---------------- 全域狀態 ---------------- */
 let STATE = {
-  staff:[], shifts:[], roles:[], shiftNeeds:[], currentCycleStart:'',
+  staff:[], shifts:[], roles:[], shiftNeeds:[], shiftRoleCodes:[], currentCycleStart:'',
   view:'staff', adminUnlocked:false, adminSubtab:'schedule'
 };
 
@@ -263,6 +263,7 @@ async function loadCore(){
   STATE.shifts = data.shifts||[];
   STATE.roles = data.roles||[];
   STATE.shiftNeeds = data.shiftNeeds||[];
+  STATE.shiftRoleCodes = data.shiftRoleCodes||[];
   STATE.currentCycleStart = data.currentCycleStart || nextMonday();
   STATE.leaveRequests = data.leaveRequests||[];
   STATE.schedule = data.schedule||[];
@@ -570,8 +571,15 @@ function renderNeedsAdmin(area){
   const getNeed = (shiftId, weekday, role) => STATE.shiftNeeds.find(n=>n.ShiftID===shiftId && String(n.Weekday)===String(weekday) && n.Role===role);
   const rows = [];
   STATE.shifts.forEach(s=>{ STATE.roles.forEach(r=>{ rows.push({shift:s, role:r}); }); });
+  const getCode = (shiftId, role) => { const c = STATE.shiftRoleCodes.find(x=>x.ShiftID===shiftId && x.Role===role); return c? c.Code : ''; };
 
   area.innerHTML = `
+    <div class="card">
+      <h2>班別代號設定</h2>
+      <p class="hint">給每個「班別＋職位」組合一個簡短代號，之後排班表會直接顯示代號。留空代表這個組合不會用到。</p>
+      <div id="codeList"></div>
+      <button class="btn primary" id="saveCodesBtn" style="margin-top:10px;">儲存代號</button>
+    </div>
     <div class="card">
       <h2>各班別・各職位・各星期 人力需求</h2>
       <p class="hint">格式：最少人力 / 理想人力。沒用到的職位留 0 即可。週日店休不用設定。</p>
@@ -603,6 +611,21 @@ function renderNeedsAdmin(area){
     });
     await apiPost('setShiftNeeds', {needs:Object.values(map)});
     await loadCore(); toast('已儲存人力需求');
+  };
+
+  const codeList = document.getElementById('codeList');
+  rows.forEach(({shift,role})=>{
+    const row = document.createElement('div');
+    row.className='list-row';
+    row.innerHTML = `<div>${shift.Name} · ${role.Name}</div>
+      <input type="text" maxlength="4" style="width:70px;text-align:center;margin:0;" data-shift="${shift.ShiftID}" data-role="${role.Name}" value="${getCode(shift.ShiftID, role.Name)}" placeholder="例如 A">`;
+    codeList.appendChild(row);
+  });
+  document.getElementById('saveCodesBtn').onclick = async ()=>{
+    const inputs = [...codeList.querySelectorAll('input')];
+    const codes = inputs.map(inp=>({shiftId:inp.dataset.shift, role:inp.dataset.role, code:inp.value.trim()}));
+    await apiPost('setShiftRoleCodes', {codes});
+    await loadCore(); toast('已儲存代號');
   };
 }
 
@@ -694,6 +717,22 @@ function renderLeaveSummary(){
   `).join('');
 }
 
+function codeMapFrom(shiftRoleCodes){
+  const m = {};
+  shiftRoleCodes.forEach(c=>{ if(c.Code) m[c.ShiftID+'_'+c.Role] = c.Code; });
+  return m;
+}
+
+function renderCodeLegend(){
+  if(!STATE.shiftRoleCodes.filter(c=>c.Code).length) return '';
+  const rows = STATE.shiftRoleCodes.filter(c=>c.Code).map(c=>{
+    const shift = STATE.shifts.find(s=>s.ShiftID===c.ShiftID);
+    if(!shift) return '';
+    return `<span class="legend-item"><strong class="mono">${c.Code}</strong> = ${c.Role} ${shift.Name}（${shift.StartTime}-${shift.EndTime}）</span>`;
+  }).join('');
+  return `<div class="hint" style="line-height:2.2;">${rows}</div>`;
+}
+
 function renderScheduleGrid(workingDates){
   const el = document.getElementById('scheduleGrid');
   if(!STATE.shifts.length){ el.innerHTML = '<div class="empty">請先建立班別</div>'; return; }
@@ -718,67 +757,106 @@ function renderScheduleGrid(workingDates){
     });
   }
 
+  const codeMap = codeMapFrom(STATE.shiftRoleCodes);
   const needMap = {};
   STATE.shiftNeeds.forEach(n=>{ needMap[n.ShiftID+'_'+n.Weekday+'_'+n.Role] = n; });
 
-  let html = `<table class="grid"><thead><tr><th>班別</th>${workingDates.map(d=>`<th>週${weekdayLabel(d.date)}<br>${shortDate(d.date)}</th>`).join('')}</tr></thead><tbody>`;
-  STATE.shifts.forEach(s=>{
-    html += `<tr><td style="text-align:left;font-weight:700;">${s.Name}<div class="mono meta" style="font-size:10px;">${s.StartTime}-${s.EndTime}</div></td>`;
+  // 找出每個人每一天被排的代號（可能同一天有多個，理論上應該只有一個）
+  function codesFor(staffName, date){
+    const codes = [];
+    const byShift = draftAssignments[date] || {};
+    Object.keys(byShift).forEach(shiftId=>{
+      Object.keys(byShift[shiftId]).forEach(role=>{
+        if(byShift[shiftId][role].includes(staffName)){
+          const code = codeMap[shiftId+'_'+role] || `${role}`;
+          codes.push(code);
+        }
+      });
+    });
+    return codes;
+  }
+
+  // 人力不足檢查（依班別+職位+星期的最低人力）
+  function anyShortage(){
+    let short = [];
     workingDates.forEach(d=>{
-      const byRole = (draftAssignments[d.date] && draftAssignments[d.date][s.ShiftID]) || {};
-      let anyShort = false;
-      const roleLines = STATE.roles.map(r=>{
-        const names = byRole[r.Name] || [];
-        const need = needMap[s.ShiftID+'_'+d.weekday+'_'+r.Name];
-        const min = need? parseInt(need.MinStaff)||0 : 0;
-        if(names.length < min) anyShort = true;
-        if(!need || (parseInt(need.IdealStaff)||0)===0 && names.length===0) return '';
-        return `<div style="margin-bottom:3px;"><span style="font-size:10px;color:var(--muted);">${r.Name}</span><br>${names.map(n=>`<span class="tag-name">${n}</span>`).join('')||'<span style="font-size:11px;color:var(--muted);">-</span>'} <span class="need-count">${names.length}/${need?need.IdealStaff:0}</span></div>`;
-      }).join('');
-      html += `<td class="cell ${anyShort?'short':''}" data-date="${d.date}" data-shift="${s.ShiftID}">${roleLines}</td>`;
+      STATE.shifts.forEach(s=>{
+        STATE.roles.forEach(r=>{
+          const need = needMap[s.ShiftID+'_'+d.weekday+'_'+r.Name];
+          const min = need? parseInt(need.MinStaff)||0 : 0;
+          if(min<=0) return;
+          const count = ((draftAssignments[d.date]||{})[s.ShiftID]||{})[r.Name]?.length || 0;
+          if(count<min) short.push({date:d.date, shiftId:s.ShiftID, role:r.Name, count, min});
+        });
+      });
+    });
+    return short;
+  }
+  const shortages = anyShortage();
+  const shortSet = new Set(shortages.map(s=>s.date+'_'+s.shiftId+'_'+s.role));
+
+  let html = renderCodeLegend();
+  html += `<table class="grid"><thead><tr><th>姓名</th>${workingDates.map(d=>`<th>週${weekdayLabel(d.date)}<br>${shortDate(d.date)}</th>`).join('')}</tr></thead><tbody>`;
+  STATE.staff.forEach(staff=>{
+    html += `<tr><td style="text-align:left;font-weight:700;">${staff.Name}<div class="meta" style="font-size:10px;">${(staff.Roles||'').split(',').join('・')}</div></td>`;
+    workingDates.forEach(d=>{
+      const codes = codesFor(staff.Name, d.date);
+      html += `<td class="cell" data-date="${d.date}" data-staff="${staff.Name}">${codes.map(c=>`<span class="tag-name mono">${c}</span>`).join('')||''}</td>`;
     });
     html += `</tr>`;
   });
   html += `</tbody></table>`;
+
+  if(shortages.length){
+    html += `<p class="hint flag" style="margin-top:10px;">⚠ ${shortages.length} 個班別・職位・日期人力低於最低需求，請點對應人員格子手動調整。</p>`;
+  }
+
   el.innerHTML = html;
 
   [...el.querySelectorAll('td.cell')].forEach(td=>{
-    td.onclick = ()=>openCellEditor(td.dataset.date, td.dataset.shift);
+    td.onclick = ()=>openCellEditor(td.dataset.date, td.dataset.staff);
   });
 }
 
-function openCellEditor(date, shiftId){
-  const shift = STATE.shifts.find(s=>s.ShiftID===shiftId);
-  const byRole = draftAssignments[date][shiftId] || {};
+function openCellEditor(date, staffName){
+  const staff = STATE.staff.find(s=>s.Name===staffName);
+  const codeMap = codeMapFrom(STATE.shiftRoleCodes);
   const root = document.getElementById('modalRoot');
   root.innerHTML = `
     <div class="modal-backdrop"><div class="modal">
-      <h3>${shortDate(date)}（週${weekdayLabel(date)}）· ${shift.Name}</h3>
-      <div id="cellStaffList" style="max-height:60vh;overflow-y:auto;"></div>
+      <h3>${staffName} · ${shortDate(date)}（週${weekdayLabel(date)}）</h3>
+      <div id="cellStaffList"></div>
       <button class="btn ghost" id="closeCellBtn" style="margin-top:10px;width:100%;">關閉</button>
     </div></div>
   `;
   const list = document.getElementById('cellStaffList');
-  STATE.roles.forEach(role=>{
-    const section = document.createElement('div');
-    section.style.cssText='margin-bottom:14px;';
-    section.innerHTML = `<h3 style="margin-bottom:6px;">${role.Name}</h3>`;
-    const current = byRole[role.Name] || [];
-    STATE.staff.forEach(s=>{
-      const capable = (s.Roles||'').split(',').includes(role.Name);
-      const checked = current.includes(s.Name);
-      const row = document.createElement('label');
-      row.style.cssText='display:flex;align-items:center;gap:8px;padding:5px 0;font-weight:500;'+(capable?'':'opacity:.55;');
-      row.innerHTML = `<input type="checkbox" ${checked?'checked':''} style="width:auto;margin:0;"> ${s.Name}（${s.Type}）${capable?'':' <span style="font-size:11px;color:var(--muted);">非本職</span>'}`;
-      row.querySelector('input').onchange = (e)=>{
-        let arr = draftAssignments[date][shiftId][role.Name] || [];
-        if(e.target.checked){ if(!arr.includes(s.Name)) arr.push(s.Name); }
-        else { arr = arr.filter(n=>n!==s.Name); }
-        draftAssignments[date][shiftId][role.Name] = arr;
-      };
-      section.appendChild(row);
+  const combos = [];
+  STATE.shifts.forEach(shift=>{
+    STATE.roles.forEach(role=>{
+      const code = codeMap[shift.ShiftID+'_'+role.Name];
+      if(!code) return; // 沒設代號的組合不顯示，避免清單過長
+      combos.push({shift, role, code});
     });
-    list.appendChild(section);
+  });
+  if(!combos.length){
+    list.innerHTML = '<p class="hint">請先到「人力需求」頁面設定班別代號。</p>';
+  }
+  combos.forEach(({shift, role, code})=>{
+    const capable = (staff.Roles||'').split(',').includes(role.Name);
+    const arr = (draftAssignments[date][shift.ShiftID] && draftAssignments[date][shift.ShiftID][role.Name]) || [];
+    const checked = arr.includes(staffName);
+    const row = document.createElement('label');
+    row.style.cssText='display:flex;align-items:center;gap:8px;padding:7px 0;font-weight:500;border-bottom:1px solid var(--line);'+(capable?'':'opacity:.55;');
+    row.innerHTML = `<input type="checkbox" ${checked?'checked':''} style="width:auto;margin:0;">
+      <span class="mono" style="font-weight:800;">${code}</span> ${role.Name} ${shift.Name}（${shift.StartTime}-${shift.EndTime}）${capable?'':' <span style="font-size:11px;color:var(--muted);">非本職</span>'}`;
+    row.querySelector('input').onchange = (e)=>{
+      draftAssignments[date][shift.ShiftID] = draftAssignments[date][shift.ShiftID] || {};
+      let a = draftAssignments[date][shift.ShiftID][role.Name] || [];
+      if(e.target.checked){ if(!a.includes(staffName)) a.push(staffName); }
+      else { a = a.filter(n=>n!==staffName); }
+      draftAssignments[date][shift.ShiftID][role.Name] = a;
+    };
+    list.appendChild(row);
   });
   document.getElementById('closeCellBtn').onclick = ()=>{
     root.innerHTML='';
