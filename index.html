@@ -447,6 +447,8 @@ function renderRolesAdmin(area){
     <div class="card">
       <h2>新增職位</h2>
       <label>職位名稱</label><input type="text" id="newRoleName" placeholder="例如 內場PT">
+      <label>所屬區域（決定排班表代號怎麼分）</label>
+      <select id="newRoleZone"><option value="內場">內場</option><option value="外場">外場</option></select>
       <button class="btn primary" id="addRoleBtn">新增</button>
     </div>
     <div class="card">
@@ -456,8 +458,9 @@ function renderRolesAdmin(area){
   `;
   const list = document.getElementById('roleList');
   STATE.roles.forEach(r=>{
+    const zone = roleZone(r);
     const row = document.createElement('div'); row.className='list-row';
-    row.innerHTML = `<div><strong>${r.Name}</strong></div><button class="btn ghost" data-id="${r.RoleID}">刪除</button>`;
+    row.innerHTML = `<div><strong>${r.Name}</strong><div class="meta">${zone}</div></div><button class="btn ghost" data-id="${r.RoleID}">刪除</button>`;
     row.querySelector('button').onclick = async ()=>{
       if(!confirm(`確定刪除「${r.Name}」嗎？（已指派此職位的人員不會被刪除，但需重新指派職位）`))return;
       await apiPost('deleteRole', {roleId:r.RoleID});
@@ -467,10 +470,19 @@ function renderRolesAdmin(area){
   });
   document.getElementById('addRoleBtn').onclick = async ()=>{
     const name = document.getElementById('newRoleName').value.trim();
+    const zone = document.getElementById('newRoleZone').value;
     if(!name){ toast('請輸入職位名稱'); return; }
-    await apiPost('addRole', {name});
+    await apiPost('addRole', {name, zone});
     await loadCore(); renderAdminView(); toast('已新增');
   };
+}
+
+// 取得某職位所屬區域；舊資料沒有 Zone 欄位時，依名稱猜測內場/外場
+function roleZone(role){
+  if(role.Zone) return role.Zone;
+  if(role.Name && role.Name.includes('內場')) return '內場';
+  if(role.Name && role.Name.includes('外場')) return '外場';
+  return '未分類';
 }
 
 /* ---- 人員管理 ---- */
@@ -572,12 +584,15 @@ function renderNeedsAdmin(area){
   const rolesInUse = STATE.roles.filter(r=>STATE.staff.some(s=>(s.Roles||'').split(',').includes(r.Name)));
   const rows = [];
   STATE.shifts.forEach(s=>{ rolesInUse.forEach(r=>{ rows.push({shift:s, role:r}); }); });
-  const getCode = (shiftId, role) => { const c = STATE.shiftRoleCodes.find(x=>x.ShiftID===shiftId && x.Role===role); return c? c.Code : ''; };
+  const zonesInUse = [...new Set(rolesInUse.map(roleZone))];
+  const codeRows = [];
+  STATE.shifts.forEach(s=>{ zonesInUse.forEach(z=>{ codeRows.push({shift:s, zone:z}); }); });
+  const getCode = (shiftId, zone) => { const c = STATE.shiftRoleCodes.find(x=>x.ShiftID===shiftId && x.Zone===zone); return c? c.Code : ''; };
 
   area.innerHTML = `
     <div class="card">
       <h2>班別代號設定</h2>
-      <p class="hint">給每個「班別＋職位」組合一個簡短代號，之後排班表會直接顯示代號。留空代表這個組合不會用到。</p>
+      <p class="hint">依「班別＋區域（內場/外場）」設代號，同區域裡不同職位、正職或 PT 都共用同一個代號。</p>
       <div id="codeList"></div>
       <button class="btn primary" id="saveCodesBtn" style="margin-top:10px;">儲存代號</button>
     </div>
@@ -629,16 +644,16 @@ function renderNeedsAdmin(area){
   };
 
   const codeList = document.getElementById('codeList');
-  rows.forEach(({shift,role})=>{
+  codeRows.forEach(({shift,zone})=>{
     const row = document.createElement('div');
     row.className='list-row';
-    row.innerHTML = `<div>${shift.Name} · ${role.Name}</div>
-      <input type="text" maxlength="4" style="width:70px;text-align:center;margin:0;" data-shift="${shift.ShiftID}" data-role="${role.Name}" value="${getCode(shift.ShiftID, role.Name)}" placeholder="例如 A">`;
+    row.innerHTML = `<div>${shift.Name} · ${zone}</div>
+      <input type="text" maxlength="4" style="width:70px;text-align:center;margin:0;" data-shift="${shift.ShiftID}" data-zone="${zone}" value="${getCode(shift.ShiftID, zone)}" placeholder="例如 A">`;
     codeList.appendChild(row);
   });
   document.getElementById('saveCodesBtn').onclick = async ()=>{
     const inputs = [...codeList.querySelectorAll('input')];
-    const codes = inputs.map(inp=>({shiftId:inp.dataset.shift, role:inp.dataset.role, code:inp.value.trim()}));
+    const codes = inputs.map(inp=>({shiftId:inp.dataset.shift, zone:inp.dataset.zone, code:inp.value.trim()}));
     await apiPost('setShiftRoleCodes', {codes});
     await loadCore(); toast('已儲存代號');
   };
@@ -734,7 +749,7 @@ function renderLeaveSummary(){
 
 function codeMapFrom(shiftRoleCodes){
   const m = {};
-  shiftRoleCodes.forEach(c=>{ if(c.Code) m[c.ShiftID+'_'+c.Role] = c.Code; });
+  shiftRoleCodes.forEach(c=>{ if(c.Code) m[c.ShiftID+'_'+c.Zone] = c.Code; });
   return m;
 }
 
@@ -743,7 +758,7 @@ function renderCodeLegend(){
   const rows = STATE.shiftRoleCodes.filter(c=>c.Code).map(c=>{
     const shift = STATE.shifts.find(s=>s.ShiftID===c.ShiftID);
     if(!shift) return '';
-    return `<span class="legend-item"><strong class="mono">${c.Code}</strong> = ${c.Role} ${shift.Name}（${shift.StartTime}-${shift.EndTime}）</span>`;
+    return `<span class="legend-item"><strong class="mono">${c.Code}</strong> = ${c.Zone} ${shift.Name}（${shift.StartTime}-${shift.EndTime}）</span>`;
   }).join('');
   return `<div class="hint" style="line-height:2.2;">${rows}</div>`;
 }
@@ -783,7 +798,9 @@ function renderScheduleGrid(workingDates){
     Object.keys(byShift).forEach(shiftId=>{
       Object.keys(byShift[shiftId]).forEach(role=>{
         if(byShift[shiftId][role].includes(staffName)){
-          const code = codeMap[shiftId+'_'+role] || `${role}`;
+          const roleObj = STATE.roles.find(r=>r.Name===role);
+          const zone = roleObj? roleZone(roleObj) : '';
+          const code = codeMap[shiftId+'_'+zone] || role;
           codes.push(code);
         }
       });
@@ -848,7 +865,8 @@ function openCellEditor(date, staffName){
   const combos = [];
   STATE.shifts.forEach(shift=>{
     STATE.roles.forEach(role=>{
-      const code = codeMap[shift.ShiftID+'_'+role.Name];
+      const zone = roleZone(role);
+      const code = codeMap[shift.ShiftID+'_'+zone];
       if(!code) return; // 沒設代號的組合不顯示，避免清單過長
       combos.push({shift, role, code});
     });
