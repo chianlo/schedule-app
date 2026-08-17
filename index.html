@@ -232,7 +232,7 @@ function cycleWorkingWeeks(cycleStart){
 
 /* ---------------- 全域狀態 ---------------- */
 let STATE = {
-  staff:[], shifts:[], shiftNeeds:[], currentCycleStart:'',
+  staff:[], shifts:[], roles:[], shiftNeeds:[], currentCycleStart:'',
   view:'staff', adminUnlocked:false, adminSubtab:'schedule'
 };
 
@@ -261,6 +261,7 @@ async function loadCore(){
   const data = await apiGet('getAll', STATE.currentCycleStart? {cycleStart:STATE.currentCycleStart}:{});
   STATE.staff = data.staff||[];
   STATE.shifts = data.shifts||[];
+  STATE.roles = data.roles||[];
   STATE.shiftNeeds = data.shiftNeeds||[];
   STATE.currentCycleStart = data.currentCycleStart || nextMonday();
   STATE.leaveRequests = data.leaveRequests||[];
@@ -423,6 +424,7 @@ function renderAdminView(){
       <button data-t="needs">人力需求</button>
       <button data-t="staff">人員管理</button>
       <button data-t="shifts">班別管理</button>
+      <button data-t="roles">職位管理</button>
     </div>
     <div id="adminArea"></div>
   `;
@@ -435,15 +437,53 @@ function renderAdminView(){
   if(STATE.adminSubtab==='needs') renderNeedsAdmin(area);
   if(STATE.adminSubtab==='staff') renderStaffAdmin(area);
   if(STATE.adminSubtab==='shifts') renderShiftsAdmin(area);
+  if(STATE.adminSubtab==='roles') renderRolesAdmin(area);
+}
+
+/* ---- 職位管理 ---- */
+function renderRolesAdmin(area){
+  area.innerHTML = `
+    <div class="card">
+      <h2>新增職位</h2>
+      <label>職位名稱</label><input type="text" id="newRoleName" placeholder="例如 內場PT">
+      <button class="btn primary" id="addRoleBtn">新增</button>
+    </div>
+    <div class="card">
+      <h2>目前職位</h2>
+      <div id="roleList">${STATE.roles.length?'':'<div class="empty">尚無職位</div>'}</div>
+    </div>
+  `;
+  const list = document.getElementById('roleList');
+  STATE.roles.forEach(r=>{
+    const row = document.createElement('div'); row.className='list-row';
+    row.innerHTML = `<div><strong>${r.Name}</strong></div><button class="btn ghost" data-id="${r.RoleID}">刪除</button>`;
+    row.querySelector('button').onclick = async ()=>{
+      if(!confirm(`確定刪除「${r.Name}」嗎？（已指派此職位的人員不會被刪除，但需重新指派職位）`))return;
+      await apiPost('deleteRole', {roleId:r.RoleID});
+      await loadCore(); renderAdminView(); toast('已刪除');
+    };
+    list.appendChild(row);
+  });
+  document.getElementById('addRoleBtn').onclick = async ()=>{
+    const name = document.getElementById('newRoleName').value.trim();
+    if(!name){ toast('請輸入職位名稱'); return; }
+    await apiPost('addRole', {name});
+    await loadCore(); renderAdminView(); toast('已新增');
+  };
 }
 
 /* ---- 人員管理 ---- */
 function renderStaffAdmin(area){
+  const roleCheckboxes = STATE.roles.map(r=>`
+    <label style="display:flex;align-items:center;gap:8px;font-weight:500;padding:4px 0;">
+      <input type="checkbox" value="${r.Name}" class="newStaffRoleCb" style="width:auto;margin:0;"> ${r.Name}
+    </label>`).join('');
   area.innerHTML = `
     <div class="card">
       <h2>新增人員</h2>
       <label>姓名</label><input type="text" id="newStaffName">
-      <label>職稱</label><input type="text" id="newStaffRole" placeholder="例如 內場廚師">
+      <label>可勝任職位（可複選）</label>
+      <div style="margin-bottom:14px;">${roleCheckboxes || '<p class="hint">請先到「職位管理」新增職位</p>'}</div>
       <label>身份</label>
       <select id="newStaffType"><option value="正職">正職</option><option value="PT">PT</option></select>
       <button class="btn primary" id="addStaffBtn">新增</button>
@@ -455,8 +495,9 @@ function renderStaffAdmin(area){
   `;
   const list = document.getElementById('staffList');
   STATE.staff.forEach(s=>{
+    const roles = (s.Roles||'').split(',').filter(Boolean);
     const row = document.createElement('div'); row.className='list-row';
-    row.innerHTML = `<div><strong>${s.Name}</strong><div class="meta">${s.Role||''}</div></div>
+    row.innerHTML = `<div><strong>${s.Name}</strong><div class="meta">${roles.map(r=>`<span class="pill" style="margin-right:4px;">${r}</span>`).join('')}</div></div>
       <div style="display:flex;align-items:center;gap:8px;">
         <span class="pill">${s.Type}</span>
         <button class="btn ghost" data-id="${s.StaffID}">刪除</button>
@@ -470,10 +511,11 @@ function renderStaffAdmin(area){
   });
   document.getElementById('addStaffBtn').onclick = async ()=>{
     const name = document.getElementById('newStaffName').value.trim();
-    const role = document.getElementById('newStaffRole').value.trim();
+    const roles = [...area.querySelectorAll('.newStaffRoleCb:checked')].map(cb=>cb.value);
     const type = document.getElementById('newStaffType').value;
     if(!name){ toast('請輸入姓名'); return; }
-    await apiPost('addStaff', {name, role, type});
+    if(roles.length===0){ toast('請至少勾選一個職位'); return; }
+    await apiPost('addStaff', {name, roles, type});
     await loadCore(); renderAdminView(); toast('已新增');
   };
 }
@@ -521,21 +563,28 @@ function renderNeedsAdmin(area){
     area.innerHTML = `<div class="card"><div class="empty">請先到「班別管理」新增班別</div></div>`;
     return;
   }
-  const getNeed = (shiftId, weekday) => STATE.shiftNeeds.find(n=>n.ShiftID===shiftId && String(n.Weekday)===String(weekday));
+  if(STATE.roles.length===0){
+    area.innerHTML = `<div class="card"><div class="empty">請先到「職位管理」新增職位</div></div>`;
+    return;
+  }
+  const getNeed = (shiftId, weekday, role) => STATE.shiftNeeds.find(n=>n.ShiftID===shiftId && String(n.Weekday)===String(weekday) && n.Role===role);
+  const rows = [];
+  STATE.shifts.forEach(s=>{ STATE.roles.forEach(r=>{ rows.push({shift:s, role:r}); }); });
+
   area.innerHTML = `
     <div class="card">
-      <h2>各班別・各星期 人力需求</h2>
-      <p class="hint">格式：最少人力 / 理想人力。週日店休不用設定。</p>
+      <h2>各班別・各職位・各星期 人力需求</h2>
+      <p class="hint">格式：最少人力 / 理想人力。沒用到的職位留 0 即可。週日店休不用設定。</p>
       <div style="overflow-x:auto;">
-      <table class="grid"><thead><tr><th>班別</th>${WEEKDAYS.slice(0,6).map(w=>`<th>週${w}</th>`).join('')}</tr></thead>
+      <table class="grid"><thead><tr><th>班別 / 職位</th>${WEEKDAYS.slice(0,6).map(w=>`<th>週${w}</th>`).join('')}</tr></thead>
       <tbody>
-      ${STATE.shifts.map(s=>`
+      ${rows.map(({shift,role})=>`
         <tr>
-          <td style="text-align:left;font-weight:700;">${s.Name}</td>
+          <td style="text-align:left;font-weight:700;font-size:12px;">${shift.Name}<br><span style="color:var(--muted);font-weight:500;">${role.Name}</span></td>
           ${[0,1,2,3,4,5].map(wd=>{
-            const n = getNeed(s.ShiftID, wd);
-            return `<td><input type="number" min="0" style="width:40px;margin:0 1px;padding:4px;font-size:12px;" data-shift="${s.ShiftID}" data-wd="${wd}" data-f="min" value="${n?n.MinStaff:0}">
-                    /<input type="number" min="0" style="width:40px;margin:0 1px;padding:4px;font-size:12px;" data-shift="${s.ShiftID}" data-wd="${wd}" data-f="ideal" value="${n?n.IdealStaff:0}"></td>`;
+            const n = getNeed(shift.ShiftID, wd, role.Name);
+            return `<td><input type="number" min="0" style="width:38px;margin:0 1px;padding:4px;font-size:12px;" data-shift="${shift.ShiftID}" data-wd="${wd}" data-role="${role.Name}" data-f="min" value="${n?n.MinStaff:0}">
+                    /<input type="number" min="0" style="width:38px;margin:0 1px;padding:4px;font-size:12px;" data-shift="${shift.ShiftID}" data-wd="${wd}" data-role="${role.Name}" data-f="ideal" value="${n?n.IdealStaff:0}"></td>`;
           }).join('')}
         </tr>
       `).join('')}
@@ -548,8 +597,8 @@ function renderNeedsAdmin(area){
     const inputs = [...area.querySelectorAll('input[data-shift]')];
     const map = {};
     inputs.forEach(inp=>{
-      const key = inp.dataset.shift+'_'+inp.dataset.wd;
-      map[key] = map[key] || {shiftId:inp.dataset.shift, weekday:inp.dataset.wd, minStaff:0, idealStaff:0};
+      const key = inp.dataset.shift+'_'+inp.dataset.wd+'_'+inp.dataset.role;
+      map[key] = map[key] || {shiftId:inp.dataset.shift, weekday:inp.dataset.wd, role:inp.dataset.role, minStaff:0, idealStaff:0};
       map[key][inp.dataset.f==='min'?'minStaff':'idealStaff'] = parseInt(inp.value)||0;
     });
     await apiPost('setShiftNeeds', {needs:Object.values(map)});
@@ -615,8 +664,11 @@ function renderScheduleAdmin(area){
     const assignments = [];
     Object.keys(draftAssignments).forEach(date=>{
       Object.keys(draftAssignments[date]).forEach(shiftId=>{
-        draftAssignments[date][shiftId].forEach(name=>{
-          assignments.push({date, shiftId, staffName:name});
+        const byRole = draftAssignments[date][shiftId];
+        Object.keys(byRole).forEach(role=>{
+          byRole[role].forEach(name=>{
+            assignments.push({date, shiftId, staffName:name, role});
+          });
         });
       });
     });
@@ -645,33 +697,45 @@ function renderLeaveSummary(){
 function renderScheduleGrid(workingDates){
   const el = document.getElementById('scheduleGrid');
   if(!STATE.shifts.length){ el.innerHTML = '<div class="empty">請先建立班別</div>'; return; }
+  if(!STATE.roles.length){ el.innerHTML = '<div class="empty">請先到「職位管理」建立職位</div>'; return; }
 
   // 若尚無草稿且已有儲存的班表，載入既有班表
   if(!draftAssignments){
     draftAssignments = {};
-    workingDates.forEach(d=>{ draftAssignments[d.date] = {}; STATE.shifts.forEach(s=>draftAssignments[d.date][s.ShiftID]=[]); });
+    workingDates.forEach(d=>{
+      draftAssignments[d.date] = {};
+      STATE.shifts.forEach(s=>{
+        draftAssignments[d.date][s.ShiftID] = {};
+        STATE.roles.forEach(r=>{ draftAssignments[d.date][s.ShiftID][r.Name] = []; });
+      });
+    });
     STATE.schedule.forEach(row=>{
-      if(!draftAssignments[row.Date]) draftAssignments[row.Date]={};
-      draftAssignments[row.Date][row.ShiftID] = draftAssignments[row.Date][row.ShiftID]||[];
-      draftAssignments[row.Date][row.ShiftID].push(row.StaffName);
+      if(!draftAssignments[row.Date]) return;
+      if(!draftAssignments[row.Date][row.ShiftID]) draftAssignments[row.Date][row.ShiftID]={};
+      const role = row.Role || '(未分類)';
+      draftAssignments[row.Date][row.ShiftID][role] = draftAssignments[row.Date][row.ShiftID][role] || [];
+      draftAssignments[row.Date][row.ShiftID][role].push(row.StaffName);
     });
   }
 
   const needMap = {};
-  STATE.shiftNeeds.forEach(n=>{ needMap[n.ShiftID+'_'+n.Weekday] = n; });
+  STATE.shiftNeeds.forEach(n=>{ needMap[n.ShiftID+'_'+n.Weekday+'_'+n.Role] = n; });
 
   let html = `<table class="grid"><thead><tr><th>班別</th>${workingDates.map(d=>`<th>週${weekdayLabel(d.date)}<br>${shortDate(d.date)}</th>`).join('')}</tr></thead><tbody>`;
   STATE.shifts.forEach(s=>{
     html += `<tr><td style="text-align:left;font-weight:700;">${s.Name}<div class="mono meta" style="font-size:10px;">${s.StartTime}-${s.EndTime}</div></td>`;
     workingDates.forEach(d=>{
-      const names = (draftAssignments[d.date] && draftAssignments[d.date][s.ShiftID]) || [];
-      const need = needMap[s.ShiftID+'_'+d.weekday];
-      const min = need? parseInt(need.MinStaff)||0 : 0;
-      const short = names.length < min;
-      html += `<td class="cell ${short?'short':''}" data-date="${d.date}" data-shift="${s.ShiftID}">
-        ${names.map(n=>`<span class="tag-name">${n}</span>`).join('')}
-        <div class="need-count">${names.length}${need?'/'+need.IdealStaff:''}</div>
-      </td>`;
+      const byRole = (draftAssignments[d.date] && draftAssignments[d.date][s.ShiftID]) || {};
+      let anyShort = false;
+      const roleLines = STATE.roles.map(r=>{
+        const names = byRole[r.Name] || [];
+        const need = needMap[s.ShiftID+'_'+d.weekday+'_'+r.Name];
+        const min = need? parseInt(need.MinStaff)||0 : 0;
+        if(names.length < min) anyShort = true;
+        if(!need || (parseInt(need.IdealStaff)||0)===0 && names.length===0) return '';
+        return `<div style="margin-bottom:3px;"><span style="font-size:10px;color:var(--muted);">${r.Name}</span><br>${names.map(n=>`<span class="tag-name">${n}</span>`).join('')||'<span style="font-size:11px;color:var(--muted);">-</span>'} <span class="need-count">${names.length}/${need?need.IdealStaff:0}</span></div>`;
+      }).join('');
+      html += `<td class="cell ${anyShort?'short':''}" data-date="${d.date}" data-shift="${s.ShiftID}">${roleLines}</td>`;
     });
     html += `</tr>`;
   });
@@ -685,28 +749,36 @@ function renderScheduleGrid(workingDates){
 
 function openCellEditor(date, shiftId){
   const shift = STATE.shifts.find(s=>s.ShiftID===shiftId);
-  const current = draftAssignments[date][shiftId] || [];
+  const byRole = draftAssignments[date][shiftId] || {};
   const root = document.getElementById('modalRoot');
   root.innerHTML = `
     <div class="modal-backdrop"><div class="modal">
       <h3>${shortDate(date)}（週${weekdayLabel(date)}）· ${shift.Name}</h3>
-      <div id="cellStaffList"></div>
+      <div id="cellStaffList" style="max-height:60vh;overflow-y:auto;"></div>
       <button class="btn ghost" id="closeCellBtn" style="margin-top:10px;width:100%;">關閉</button>
     </div></div>
   `;
   const list = document.getElementById('cellStaffList');
-  STATE.staff.forEach(s=>{
-    const checked = current.includes(s.Name);
-    const row = document.createElement('label');
-    row.style.cssText='display:flex;align-items:center;gap:8px;padding:6px 0;font-weight:500;';
-    row.innerHTML = `<input type="checkbox" ${checked?'checked':''} style="width:auto;margin:0;"> ${s.Name}（${s.Type}）`;
-    row.querySelector('input').onchange = (e)=>{
-      let arr = draftAssignments[date][shiftId] || [];
-      if(e.target.checked){ if(!arr.includes(s.Name)) arr.push(s.Name); }
-      else { arr = arr.filter(n=>n!==s.Name); }
-      draftAssignments[date][shiftId] = arr;
-    };
-    list.appendChild(row);
+  STATE.roles.forEach(role=>{
+    const section = document.createElement('div');
+    section.style.cssText='margin-bottom:14px;';
+    section.innerHTML = `<h3 style="margin-bottom:6px;">${role.Name}</h3>`;
+    const current = byRole[role.Name] || [];
+    STATE.staff.forEach(s=>{
+      const capable = (s.Roles||'').split(',').includes(role.Name);
+      const checked = current.includes(s.Name);
+      const row = document.createElement('label');
+      row.style.cssText='display:flex;align-items:center;gap:8px;padding:5px 0;font-weight:500;'+(capable?'':'opacity:.55;');
+      row.innerHTML = `<input type="checkbox" ${checked?'checked':''} style="width:auto;margin:0;"> ${s.Name}（${s.Type}）${capable?'':' <span style="font-size:11px;color:var(--muted);">非本職</span>'}`;
+      row.querySelector('input').onchange = (e)=>{
+        let arr = draftAssignments[date][shiftId][role.Name] || [];
+        if(e.target.checked){ if(!arr.includes(s.Name)) arr.push(s.Name); }
+        else { arr = arr.filter(n=>n!==s.Name); }
+        draftAssignments[date][shiftId][role.Name] = arr;
+      };
+      section.appendChild(row);
+    });
+    list.appendChild(section);
   });
   document.getElementById('closeCellBtn').onclick = ()=>{
     root.innerHTML='';
@@ -718,12 +790,13 @@ function openCellEditor(date, shiftId){
    規則：
    1. 每個人「第一順位」休假一定滿足（不排該人當天班）
    2. PT 標記「想休」的日子也視為不可排
-   3. 依人力需求(理想人力優先，至少滿足最低)公平輪流分配剩餘人員
-   4. 人力不足只標記，不自動用第二順位遞補
+   3. 只會從「可勝任該職位」的人裡面排（例如內場不會被排去外場）
+   4. 依人力需求(理想人力優先，至少滿足最低)公平輪流分配剩餘人員
+   5. 人力不足只標記，不自動用第二順位遞補
 */
 function generateDraftSchedule(workingDates){
   const needMap = {};
-  STATE.shiftNeeds.forEach(n=>{ needMap[n.ShiftID+'_'+n.Weekday] = n; });
+  STATE.shiftNeeds.forEach(n=>{ needMap[n.ShiftID+'_'+n.Weekday+'_'+n.Role] = n; });
 
   const offByDate = {}; // date -> Set(names)
   STATE.leaveRequests.forEach(r=>{
@@ -740,16 +813,25 @@ function generateDraftSchedule(workingDates){
   workingDates.forEach(d=>{
     result[d.date] = {};
     const unavailable = offByDate[d.date] || new Set();
-    const availableStaff = STATE.staff.filter(s=>!unavailable.has(s.Name));
+    const alreadyAssignedToday = new Set(); // 避免同一人同一天被排進兩個不同班別
 
     STATE.shifts.forEach(s=>{
-      const need = needMap[s.ShiftID+'_'+d.weekday];
-      const idealCount = need? (parseInt(need.IdealStaff)||0) : 0;
-      // 依目前已排班數由少到多排序，公平輪流
-      const pool = availableStaff.slice().sort((a,b)=>assignCount[a.Name]-assignCount[b.Name]);
-      const picked = pool.slice(0, idealCount);
-      picked.forEach(p=>assignCount[p.Name]++);
-      result[d.date][s.ShiftID] = picked.map(p=>p.Name);
+      result[d.date][s.ShiftID] = {};
+      STATE.roles.forEach(role=>{
+        const need = needMap[s.ShiftID+'_'+d.weekday+'_'+role.Name];
+        const idealCount = need? (parseInt(need.IdealStaff)||0) : 0;
+        if(idealCount===0){ result[d.date][s.ShiftID][role.Name] = []; return; }
+
+        const capablePool = STATE.staff.filter(st=>
+          !unavailable.has(st.Name) &&
+          !alreadyAssignedToday.has(st.Name) &&
+          (st.Roles||'').split(',').includes(role.Name)
+        ).sort((a,b)=>assignCount[a.Name]-assignCount[b.Name]);
+
+        const picked = capablePool.slice(0, idealCount);
+        picked.forEach(p=>{ assignCount[p.Name]++; alreadyAssignedToday.add(p.Name); });
+        result[d.date][s.ShiftID][role.Name] = picked.map(p=>p.Name);
+      });
     });
   });
   return result;
