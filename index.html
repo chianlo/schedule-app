@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>羅本家排班工具</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&family=Noto+Sans+TC:wght@400;500;700&family=Roboto+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EEF1EC;
+  --surface:#FFFFFF;
+  --ink:#1F2A24;
+  --muted:#6B7568;
+  --line:#DCE2D6;
+  --mustard:#C98A2B;
+  --mustard-deep:#A6701D;
+  --mustard-light:#F3DBA9;
+  --chili:#C1442B;
+  --chili-light:#F4D9D0;
+  --radius:14px;
+}
+*{box-sizing:border-box;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:'Noto Sans TC',sans-serif;
+  -webkit-font-smoothing:antialiased;
+  padding-bottom:60px;
+}
+h1,h2,h3,.display{font-family:'Zen Maru Gothic',sans-serif;}
+.mono{font-family:'Roboto Mono',monospace;}
+
+header.top{
+  position:sticky; top:0; z-index:20;
+  background:var(--ink); color:#F4F1E9;
+  padding:16px 18px 14px;
+}
+header.top h1{margin:0 0 2px; font-size:20px; font-weight:900; letter-spacing:.5px;}
+header.top p{margin:0; font-size:12px; color:#B9C2B4;}
+
+nav.tabs{
+  display:flex; gap:0; background:var(--surface);
+  position:sticky; top:64px; z-index:19;
+  border-bottom:1px solid var(--line);
+}
+nav.tabs button{
+  flex:1; padding:13px 8px; border:none; background:none;
+  font-family:'Zen Maru Gothic',sans-serif; font-weight:700; font-size:14px;
+  color:var(--muted); cursor:pointer; border-bottom:3px solid transparent;
+}
+nav.tabs button.active{ color:var(--ink); border-bottom-color:var(--mustard); }
+
+main{ max-width:640px; margin:0 auto; padding:18px 16px 40px; }
+.card{
+  background:var(--surface); border-radius:var(--radius);
+  padding:18px; margin-bottom:16px; border:1px solid var(--line);
+}
+.card h2{ font-size:16px; margin:0 0 12px; }
+.card h3{ font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:700;}
+label{ display:block; font-size:13px; color:var(--muted); margin-bottom:6px; font-weight:500;}
+select, input[type=text], input[type=time], input[type=date], input[type=number]{
+  width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:10px;
+  font-size:15px; font-family:'Noto Sans TC',sans-serif; background:#fff; color:var(--ink);
+  margin-bottom:14px;
+}
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  padding:11px 18px; border-radius:999px; border:none; cursor:pointer;
+  font-family:'Zen Maru Gothic',sans-serif; font-weight:700; font-size:14px;
+  background:var(--ink); color:#F4F1E9;
+}
+.btn.primary{ background:var(--mustard-deep); color:#fff; }
+.btn.ghost{ background:transparent; color:var(--ink); border:1.5px solid var(--line); }
+.btn.danger{ background:var(--chili); color:#fff; }
+.btn:disabled{ opacity:.45; cursor:default; }
+.btn-row{ display:flex; gap:10px; flex-wrap:wrap; margin-top:6px; }
+
+.week-block{ margin-bottom:18px; }
+.week-block .week-title{ font-weight:700; font-size:13px; color:var(--muted); margin-bottom:8px;}
+.day-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.day-chip{
+  position:relative; border:1.5px dashed var(--line); border-radius:12px;
+  padding:10px 4px 12px; text-align:center; background:#fff; cursor:pointer;
+  transition:border-color .15s, background .15s;
+}
+.day-chip .wd{ font-size:11px; color:var(--muted); }
+.day-chip .dt{ font-family:'Roboto Mono',monospace; font-weight:700; font-size:16px; }
+.day-chip.p1{ border-style:solid; border-color:var(--mustard-deep); background:var(--mustard-light); }
+.day-chip.p2{ border-style:solid; border-color:var(--muted); background:#F0EEE7; }
+.stamp{
+  position:absolute; top:-9px; right:-6px;
+  width:26px; height:26px; border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  font-family:'Zen Maru Gothic',sans-serif; font-weight:900; font-size:12px;
+  color:#fff; transform:rotate(-10deg);
+  box-shadow:0 2px 4px rgba(0,0,0,.25);
+}
+.day-chip.p1 .stamp{ background:var(--mustard-deep); }
+.day-chip.p2 .stamp{ background:var(--muted); }
+.day-chip.pt-off{ border-style:solid; border-color:var(--chili); background:var(--chili-light); }
+.day-chip.pt-off .stamp{ background:var(--chili); }
+
+.hint{ font-size:12px; color:var(--muted); line-height:1.6; margin:-4px 0 14px; }
+.flag{ color:var(--chili); font-weight:700; }
+
+table.grid{ width:100%; border-collapse:collapse; font-size:13px; }
+table.grid th, table.grid td{ border:1px solid var(--line); padding:6px 4px; text-align:center; vertical-align:top;}
+table.grid th{ background:#F5F3EC; font-weight:700; font-size:12px; }
+table.grid td.cell{ min-height:44px; cursor:pointer; }
+table.grid td.cell.short{ background:var(--chili-light); }
+.tag-name{ display:inline-block; background:var(--mustard-light); border-radius:6px; padding:2px 6px; margin:2px 2px; font-size:12px;}
+.need-count{ font-size:11px; color:var(--muted); }
+
+.modal-backdrop{
+  position:fixed; inset:0; background:rgba(20,24,20,.55); z-index:50;
+  display:flex; align-items:center; justify-content:center; padding:20px;
+}
+.modal{ background:#fff; border-radius:var(--radius); padding:22px; max-width:380px; width:100%; }
+.modal h3{ margin-top:0; }
+
+.subtabs{ display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+.subtabs button{
+  padding:7px 14px; border-radius:999px; border:1.5px solid var(--line);
+  background:#fff; font-size:12.5px; font-weight:700; color:var(--muted); cursor:pointer;
+}
+.subtabs button.active{ background:var(--ink); color:#F4F1E9; border-color:var(--ink); }
+
+.list-row{ display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); gap:10px;}
+.list-row:last-child{ border-bottom:none; }
+.list-row .meta{ font-size:12px; color:var(--muted); }
+.pill{ font-size:11px; background:#F0EEE7; border-radius:999px; padding:2px 9px; color:var(--muted); font-weight:700;}
+.empty{ color:var(--muted); font-size:13px; text-align:center; padding:22px 0;}
+.toast{
+  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+  background:var(--ink); color:#F4F1E9; padding:10px 18px; border-radius:999px;
+  font-size:13px; z-index:60; box-shadow:0 4px 14px rgba(0,0,0,.2);
+}
+small.legend-item{ display:inline-flex; align-items:center; gap:5px; margin-right:14px; color:var(--muted);}
+.dot{ width:10px; height:10px; border-radius:50%; display:inline-block;}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>🍛 羅本家排班工具</h1>
+  <p id="subtitle">雙週排班 · 休假需求收集</p>
+</header>
+
+<nav class="tabs">
+  <button id="tabStaffBtn" class="active">員工填休假</button>
+  <button id="tabAdminBtn">店長管理</button>
+</nav>
+
+<main id="main"></main>
+
+<div id="modalRoot"></div>
+
+<script>
+/* ---------------- 基本設定 / API ---------------- */
+const ADMIN_PIN = '1234'; // 店長密碼，可自行修改
+const WEEKDAYS = ['一','二','三','四','五','六','日'];
+
+function getApiUrl(){ return localStorage.getItem('lbj_api_url') || ''; }
+function setApiUrl(u){ localStorage.setItem('lbj_api_url', u); }
+
+async function apiGet(action, params={}){
+  const url = new URL(getApiUrl());
+  url.searchParams.set('action', action);
+  Object.keys(params).forEach(k=>url.searchParams.set(k, params[k]));
+  const res = await fetch(url.toString());
+  const json = await res.json();
+  if(!json.ok) throw new Error(json.error || '讀取失敗');
+  return json.data;
+}
+async function apiPost(action, payload={}){
+  const res = await fetch(getApiUrl(), {
+    method:'POST',
+    headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body: JSON.stringify({action, ...payload})
+  });
+  const json = await res.json();
+  if(!json.ok) throw new Error(json.error || '寫入失敗');
+  return json;
+}
+
+function toast(msg){
+  const t = document.createElement('div');
+  t.className='toast'; t.textContent=msg;
+  document.body.appendChild(t);
+  setTimeout(()=>t.remove(), 2400);
+}
+
+/* ---------------- 日期工具 ---------------- */
+function fmt(d){ return d.toISOString().slice(0,10); }
+function addDays(dateStr, n){
+  const d = new Date(dateStr+'T00:00:00');
+  d.setDate(d.getDate()+n);
+  return fmt(d);
+}
+function nextMonday(){
+  const d = new Date();
+  const day = d.getDay(); // 0=Sun
+  const diff = (8 - day) % 7 || 7;
+  d.setDate(d.getDate()+diff);
+  return fmt(d);
+}
+function weekdayLabel(dateStr){
+  const d = new Date(dateStr+'T00:00:00');
+  return WEEKDAYS[(d.getDay()+6)%7]; // Mon=0
+}
+function shortDate(dateStr){
+  const [,m,dd] = dateStr.split('-');
+  return `${parseInt(m)}/${parseInt(dd)}`;
+}
+// 回傳 [{date, weekday(0=Mon..6=Sun)}]  共14天
+function cycleAllDates(cycleStart){
+  return Array.from({length:14}, (_,i)=>{
+    const date = addDays(cycleStart, i);
+    return { date, weekday:i%7 };
+  });
+}
+// 只回傳週一~週六（工作日，週日店休不排）
+function cycleWorkingDates(cycleStart){
+  return cycleAllDates(cycleStart).filter(d=>d.weekday!==6);
+}
+function cycleWorkingWeeks(cycleStart){
+  const wd = cycleWorkingDates(cycleStart);
+  return [ wd.slice(0,6), wd.slice(6,12) ];
+}
+
+/* ---------------- 全域狀態 ---------------- */
+let STATE = {
+  staff:[], shifts:[], shiftNeeds:[], currentCycleStart:'',
+  view:'staff', adminUnlocked:false, adminSubtab:'schedule'
+};
+
+/* ---------------- API URL 設定 modal ---------------- */
+function ensureApiUrl(cb){
+  if(getApiUrl()){ cb(); return; }
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop"><div class="modal">
+      <h3>第一次使用設定</h3>
+      <p class="hint">請貼上 Apps Script 部署後拿到的網址（見 SETUP.md）。之後不用再輸入。</p>
+      <input type="text" id="apiUrlInput" placeholder="https://script.google.com/macros/s/xxx/exec">
+      <button class="btn primary" id="apiUrlSave">儲存並繼續</button>
+    </div></div>`;
+  document.getElementById('apiUrlSave').onclick = ()=>{
+    const v = document.getElementById('apiUrlInput').value.trim();
+    if(!v){ toast('請輸入網址'); return; }
+    setApiUrl(v);
+    root.innerHTML='';
+    cb();
+  };
+}
+
+/* ---------------- 資料載入 ---------------- */
+async function loadCore(){
+  const data = await apiGet('getAll', STATE.currentCycleStart? {cycleStart:STATE.currentCycleStart}:{});
+  STATE.staff = data.staff||[];
+  STATE.shifts = data.shifts||[];
+  STATE.shiftNeeds = data.shiftNeeds||[];
+  STATE.currentCycleStart = data.currentCycleStart || nextMonday();
+  STATE.leaveRequests = data.leaveRequests||[];
+  STATE.schedule = data.schedule||[];
+}
+
+/* ---------------- Tab 切換 ---------------- */
+document.getElementById('tabStaffBtn').onclick = ()=>{ STATE.view='staff'; render(); };
+document.getElementById('tabAdminBtn').onclick = ()=>{
+  if(!STATE.adminUnlocked){ showPinModal(); } else { STATE.view='admin'; render(); }
+};
+
+function showPinModal(){
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop"><div class="modal">
+      <h3>店長管理</h3>
+      <p class="hint">請輸入管理密碼</p>
+      <input type="text" id="pinInput" placeholder="PIN">
+      <div class="btn-row">
+        <button class="btn primary" id="pinOk">確認</button>
+        <button class="btn ghost" id="pinCancel">取消</button>
+      </div>
+    </div></div>`;
+  document.getElementById('pinOk').onclick=()=>{
+    if(document.getElementById('pinInput').value === ADMIN_PIN){
+      STATE.adminUnlocked=true; STATE.view='admin'; root.innerHTML=''; render();
+    } else { toast('密碼錯誤'); }
+  };
+  document.getElementById('pinCancel').onclick=()=>{ root.innerHTML=''; };
+}
+
+/* ==================================================
+   員工填休假頁
+   ================================================== */
+function renderStaffView(){
+  const main = document.getElementById('main');
+  const weeks = cycleWorkingWeeks(STATE.currentCycleStart);
+  const staffOptions = STATE.staff.map(s=>`<option value="${s.Name}">${s.Name}（${s.Type}）</option>`).join('');
+
+  main.innerHTML = `
+    <div class="card">
+      <h2>選擇你的名字</h2>
+      <select id="staffSelect"><option value="">請選擇...</option>${staffOptions}</select>
+      <p class="hint">週期：${shortDate(STATE.currentCycleStart)} ~ ${shortDate(addDays(STATE.currentCycleStart,13))}（週日店休不用排）</p>
+      <div id="formArea"></div>
+    </div>
+  `;
+  document.getElementById('staffSelect').onchange = renderLeaveForm;
+}
+
+let leaveSelections = {}; // date -> 'p1' | 'p2' | 'pt_off'
+
+function renderLeaveForm(){
+  const name = document.getElementById('staffSelect').value;
+  const area = document.getElementById('formArea');
+  if(!name){ area.innerHTML=''; return; }
+  const staffObj = STATE.staff.find(s=>s.Name===name);
+  const isPT = staffObj.Type === 'PT';
+  leaveSelections = {};
+  const weeks = cycleWorkingWeeks(STATE.currentCycleStart);
+
+  if(isPT){
+    area.innerHTML = `
+      <h3 style="margin-top:18px;">想休假的日子（可複選，未選=可上班）</h3>
+      <div class="day-grid" id="ptGrid"></div>
+      <p class="hint">PT 排班較彈性，未圈選的日子預設你可以上班，店長會依人力需求安排班別。</p>
+      <button class="btn primary" id="submitLeaveBtn" style="width:100%;">送出休假需求</button>
+    `;
+    const grid = document.getElementById('ptGrid');
+    weeks.flat().forEach(d=>{
+      const chip = document.createElement('div');
+      chip.className='day-chip'; chip.dataset.date=d.date;
+      chip.innerHTML = `<div class="wd">週${weekdayLabel(d.date)}</div><div class="dt">${shortDate(d.date)}</div>`;
+      chip.onclick = ()=>{
+        if(leaveSelections[d.date]==='pt_off'){ delete leaveSelections[d.date]; chip.classList.remove('pt-off'); chip.querySelector('.stamp')?.remove(); }
+        else { leaveSelections[d.date]='pt_off'; chip.classList.add('pt-off'); addStamp(chip,'休'); }
+      };
+      grid.appendChild(chip);
+    });
+  } else {
+    area.innerHTML = weeks.map((week,wi)=>`
+      <div class="week-block">
+        <div class="week-title">第 ${wi+1} 週 — 點一下＝第一順位，再點一下＝第二順位，再點一下取消</div>
+        <div class="day-grid" data-week="${wi}"></div>
+      </div>
+    `).join('') + `<button class="btn primary" id="submitLeaveBtn" style="width:100%;">送出休假需求</button>`;
+
+    weeks.forEach((week,wi)=>{
+      const grid = area.querySelector(`.day-grid[data-week="${wi}"]`);
+      week.forEach(d=>{
+        const chip = document.createElement('div');
+        chip.className='day-chip'; chip.dataset.date=d.date; chip.dataset.week=wi;
+        chip.innerHTML = `<div class="wd">週${weekdayLabel(d.date)}</div><div class="dt">${shortDate(d.date)}</div>`;
+        chip.onclick = ()=>cycleFullTimeChip(chip, wi, week);
+        grid.appendChild(chip);
+      });
+    });
+  }
+
+  document.getElementById('submitLeaveBtn').onclick = ()=>submitLeave(name, isPT);
+}
+
+function addStamp(chip, text){
+  const s = document.createElement('div');
+  s.className='stamp'; s.textContent=text;
+  chip.appendChild(s);
+}
+
+function cycleFullTimeChip(chip, weekIndex, weekDates){
+  const date = chip.dataset.date;
+  const cur = leaveSelections[date];
+  const area = document.getElementById('formArea');
+  const weekChips = [...area.querySelectorAll(`.day-chip[data-week="${weekIndex}"]`)];
+
+  function clearState(c){
+    c.classList.remove('p1','p2'); c.querySelector('.stamp')?.remove();
+  }
+
+  if(!cur){
+    // 設為第一順位；若這週已有別的第一順位，先清掉
+    weekDates.forEach(d=>{ if(leaveSelections[d.date]==='p1'){ delete leaveSelections[d.date]; const c=weekChips.find(x=>x.dataset.date===d.date); if(c) clearState(c); }});
+    leaveSelections[date]='p1'; chip.classList.add('p1'); addStamp(chip,'1');
+  } else if(cur==='p1'){
+    weekDates.forEach(d=>{ if(leaveSelections[d.date]==='p2'){ delete leaveSelections[d.date]; const c=weekChips.find(x=>x.dataset.date===d.date); if(c) clearState(c); }});
+    clearState(chip);
+    leaveSelections[date]='p2'; chip.classList.add('p2'); addStamp(chip,'2');
+  } else {
+    clearState(chip);
+    delete leaveSelections[date];
+  }
+}
+
+async function submitLeave(name, isPT){
+  const entries = Object.keys(leaveSelections).map(date=>({
+    date, priority: leaveSelections[date]==='p1'?1: leaveSelections[date]==='p2'?2:'PT'
+  }));
+  if(entries.length===0){ toast('請至少選擇一天'); return; }
+  if(!isPT){
+    const p1count = entries.filter(e=>e.priority===1).length;
+    if(p1count < 2){ toast('正職請每週都選第一順位休假日'); return; }
+  }
+  try{
+    await apiPost('submitLeaveRequest', {
+      cycleStart: STATE.currentCycleStart, staffName:name,
+      staffType: isPT?'PT':'正職', entries
+    });
+    toast('已送出，謝謝！');
+  }catch(e){ toast('送出失敗：'+e.message); }
+}
+
+/* ==================================================
+   店長管理頁
+   ================================================== */
+function renderAdminView(){
+  const main = document.getElementById('main');
+  main.innerHTML = `
+    <div class="subtabs">
+      <button data-t="schedule">排班</button>
+      <button data-t="needs">人力需求</button>
+      <button data-t="staff">人員管理</button>
+      <button data-t="shifts">班別管理</button>
+    </div>
+    <div id="adminArea"></div>
+  `;
+  [...main.querySelectorAll('.subtabs button')].forEach(b=>{
+    b.classList.toggle('active', b.dataset.t===STATE.adminSubtab);
+    b.onclick = ()=>{ STATE.adminSubtab=b.dataset.t; renderAdminView(); };
+  });
+  const area = document.getElementById('adminArea');
+  if(STATE.adminSubtab==='schedule') renderScheduleAdmin(area);
+  if(STATE.adminSubtab==='needs') renderNeedsAdmin(area);
+  if(STATE.adminSubtab==='staff') renderStaffAdmin(area);
+  if(STATE.adminSubtab==='shifts') renderShiftsAdmin(area);
+}
+
+/* ---- 人員管理 ---- */
+function renderStaffAdmin(area){
+  area.innerHTML = `
+    <div class="card">
+      <h2>新增人員</h2>
+      <label>姓名</label><input type="text" id="newStaffName">
+      <label>職稱</label><input type="text" id="newStaffRole" placeholder="例如 內場廚師">
+      <label>身份</label>
+      <select id="newStaffType"><option value="正職">正職</option><option value="PT">PT</option></select>
+      <button class="btn primary" id="addStaffBtn">新增</button>
+    </div>
+    <div class="card">
+      <h2>目前人員</h2>
+      <div id="staffList">${STATE.staff.length?'':'<div class="empty">尚無人員</div>'}</div>
+    </div>
+  `;
+  const list = document.getElementById('staffList');
+  STATE.staff.forEach(s=>{
+    const row = document.createElement('div'); row.className='list-row';
+    row.innerHTML = `<div><strong>${s.Name}</strong><div class="meta">${s.Role||''}</div></div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span class="pill">${s.Type}</span>
+        <button class="btn ghost" data-id="${s.StaffID}">刪除</button>
+      </div>`;
+    row.querySelector('button').onclick = async ()=>{
+      if(!confirm(`確定刪除 ${s.Name} 嗎？`))return;
+      await apiPost('deleteStaff', {staffId:s.StaffID});
+      await loadCore(); renderAdminView(); toast('已刪除');
+    };
+    list.appendChild(row);
+  });
+  document.getElementById('addStaffBtn').onclick = async ()=>{
+    const name = document.getElementById('newStaffName').value.trim();
+    const role = document.getElementById('newStaffRole').value.trim();
+    const type = document.getElementById('newStaffType').value;
+    if(!name){ toast('請輸入姓名'); return; }
+    await apiPost('addStaff', {name, role, type});
+    await loadCore(); renderAdminView(); toast('已新增');
+  };
+}
+
+/* ---- 班別管理 ---- */
+function renderShiftsAdmin(area){
+  area.innerHTML = `
+    <div class="card">
+      <h2>新增班別</h2>
+      <label>班別名稱</label><input type="text" id="newShiftName" placeholder="例如 早班">
+      <label>開始時間</label><input type="time" id="newShiftStart" value="09:00">
+      <label>結束時間</label><input type="time" id="newShiftEnd" value="14:00">
+      <button class="btn primary" id="addShiftBtn">新增</button>
+    </div>
+    <div class="card">
+      <h2>目前班別</h2>
+      <div id="shiftList">${STATE.shifts.length?'':'<div class="empty">尚無班別</div>'}</div>
+    </div>
+  `;
+  const list = document.getElementById('shiftList');
+  STATE.shifts.forEach(s=>{
+    const row = document.createElement('div'); row.className='list-row';
+    row.innerHTML = `<div><strong>${s.Name}</strong><div class="meta mono">${s.StartTime} - ${s.EndTime}</div></div>
+      <button class="btn ghost" data-id="${s.ShiftID}">刪除</button>`;
+    row.querySelector('button').onclick = async ()=>{
+      if(!confirm(`確定刪除「${s.Name}」嗎？`))return;
+      await apiPost('deleteShift', {shiftId:s.ShiftID});
+      await loadCore(); renderAdminView(); toast('已刪除');
+    };
+    list.appendChild(row);
+  });
+  document.getElementById('addShiftBtn').onclick = async ()=>{
+    const name = document.getElementById('newShiftName').value.trim();
+    const startTime = document.getElementById('newShiftStart').value;
+    const endTime = document.getElementById('newShiftEnd').value;
+    if(!name){ toast('請輸入班別名稱'); return; }
+    await apiPost('addShift', {name, startTime, endTime});
+    await loadCore(); renderAdminView(); toast('已新增');
+  };
+}
+
+/* ---- 人力需求 ---- */
+function renderNeedsAdmin(area){
+  if(STATE.shifts.length===0){
+    area.innerHTML = `<div class="card"><div class="empty">請先到「班別管理」新增班別</div></div>`;
+    return;
+  }
+  const getNeed = (shiftId, weekday) => STATE.shiftNeeds.find(n=>n.ShiftID===shiftId && String(n.Weekday)===String(weekday));
+  area.innerHTML = `
+    <div class="card">
+      <h2>各班別・各星期 人力需求</h2>
+      <p class="hint">格式：最少人力 / 理想人力。週日店休不用設定。</p>
+      <div style="overflow-x:auto;">
+      <table class="grid"><thead><tr><th>班別</th>${WEEKDAYS.slice(0,6).map(w=>`<th>週${w}</th>`).join('')}</tr></thead>
+      <tbody>
+      ${STATE.shifts.map(s=>`
+        <tr>
+          <td style="text-align:left;font-weight:700;">${s.Name}</td>
+          ${[0,1,2,3,4,5].map(wd=>{
+            const n = getNeed(s.ShiftID, wd);
+            return `<td><input type="number" min="0" style="width:40px;margin:0 1px;padding:4px;font-size:12px;" data-shift="${s.ShiftID}" data-wd="${wd}" data-f="min" value="${n?n.MinStaff:0}">
+                    /<input type="number" min="0" style="width:40px;margin:0 1px;padding:4px;font-size:12px;" data-shift="${s.ShiftID}" data-wd="${wd}" data-f="ideal" value="${n?n.IdealStaff:0}"></td>`;
+          }).join('')}
+        </tr>
+      `).join('')}
+      </tbody></table>
+      </div>
+      <button class="btn primary" id="saveNeedsBtn" style="margin-top:14px;">儲存人力需求</button>
+    </div>
+  `;
+  document.getElementById('saveNeedsBtn').onclick = async ()=>{
+    const inputs = [...area.querySelectorAll('input[data-shift]')];
+    const map = {};
+    inputs.forEach(inp=>{
+      const key = inp.dataset.shift+'_'+inp.dataset.wd;
+      map[key] = map[key] || {shiftId:inp.dataset.shift, weekday:inp.dataset.wd, minStaff:0, idealStaff:0};
+      map[key][inp.dataset.f==='min'?'minStaff':'idealStaff'] = parseInt(inp.value)||0;
+    });
+    await apiPost('setShiftNeeds', {needs:Object.values(map)});
+    await loadCore(); toast('已儲存人力需求');
+  };
+}
+
+/* ---- 排班（核心） ---- */
+let draftAssignments = null; // {date: {shiftId: [names]}}
+
+function renderScheduleAdmin(area){
+  const weeks = cycleWorkingWeeks(STATE.currentCycleStart);
+  const workingDates = weeks.flat();
+
+  area.innerHTML = `
+    <div class="card">
+      <h2>排班週期</h2>
+      <label>週期起始日（週一）</label>
+      <input type="date" id="cycleStartInput" value="${STATE.currentCycleStart}">
+      <button class="btn ghost" id="setCycleBtn">設定為目前開放週期</button>
+      <p class="hint">目前開放給員工填寫的週期：<strong>${shortDate(STATE.currentCycleStart)} ~ ${shortDate(addDays(STATE.currentCycleStart,13))}</strong></p>
+    </div>
+
+    <div class="card">
+      <h2>休假需求彙整（${STATE.leaveRequests.length} 筆）</h2>
+      <div id="leaveSummary"></div>
+    </div>
+
+    <div class="card">
+      <h2>班表</h2>
+      <div class="btn-row">
+        <button class="btn primary" id="genBtn">產生初步班表</button>
+        <button class="btn" id="saveBtn">儲存班表</button>
+      </div>
+      <p class="hint" style="margin-top:12px;">
+        <small class="legend-item"><span class="dot" style="background:var(--chili-light);border:1.5px solid var(--chili);"></span>人力低於最低需求</small>
+        點格子可手動增減人員。
+      </p>
+      <div id="scheduleGrid" style="overflow-x:auto; margin-top:10px;"></div>
+    </div>
+  `;
+
+  document.getElementById('setCycleBtn').onclick = async ()=>{
+    const v = document.getElementById('cycleStartInput').value;
+    if(!v){ toast('請選日期'); return; }
+    await apiPost('setSetting', {key:'CurrentCycleStart', value:v});
+    STATE.currentCycleStart = v;
+    await loadCore();
+    renderAdminView();
+    toast('已更新目前開放週期');
+  };
+
+  renderLeaveSummary();
+  renderScheduleGrid(workingDates);
+
+  document.getElementById('genBtn').onclick = ()=>{
+    draftAssignments = generateDraftSchedule(workingDates);
+    renderScheduleGrid(workingDates);
+    toast('已產生初步班表，可手動調整');
+  };
+  document.getElementById('saveBtn').onclick = async ()=>{
+    if(!draftAssignments){ toast('請先產生班表'); return; }
+    const assignments = [];
+    Object.keys(draftAssignments).forEach(date=>{
+      Object.keys(draftAssignments[date]).forEach(shiftId=>{
+        draftAssignments[date][shiftId].forEach(name=>{
+          assignments.push({date, shiftId, staffName:name});
+        });
+      });
+    });
+    await apiPost('saveSchedule', {cycleStart:STATE.currentCycleStart, assignments});
+    toast('班表已儲存');
+  };
+}
+
+function renderLeaveSummary(){
+  const el = document.getElementById('leaveSummary');
+  if(!STATE.leaveRequests.length){ el.innerHTML = '<div class="empty">目前還沒有人填寫</div>'; return; }
+  const byDate = {};
+  STATE.leaveRequests.forEach(r=>{
+    byDate[r.Date] = byDate[r.Date]||[];
+    byDate[r.Date].push(r);
+  });
+  const dates = Object.keys(byDate).sort();
+  el.innerHTML = dates.map(date=>`
+    <div style="margin-bottom:8px;">
+      <span class="mono" style="font-weight:700;">${shortDate(date)}（週${weekdayLabel(date)}）</span>
+      ${byDate[date].map(r=>`<span class="tag-name">${r.StaffName} ${r.Priority==='PT'?'(想休)':'(第'+r.Priority+'順位)'}</span>`).join('')}
+    </div>
+  `).join('');
+}
+
+function renderScheduleGrid(workingDates){
+  const el = document.getElementById('scheduleGrid');
+  if(!STATE.shifts.length){ el.innerHTML = '<div class="empty">請先建立班別</div>'; return; }
+
+  // 若尚無草稿且已有儲存的班表，載入既有班表
+  if(!draftAssignments){
+    draftAssignments = {};
+    workingDates.forEach(d=>{ draftAssignments[d.date] = {}; STATE.shifts.forEach(s=>draftAssignments[d.date][s.ShiftID]=[]); });
+    STATE.schedule.forEach(row=>{
+      if(!draftAssignments[row.Date]) draftAssignments[row.Date]={};
+      draftAssignments[row.Date][row.ShiftID] = draftAssignments[row.Date][row.ShiftID]||[];
+      draftAssignments[row.Date][row.ShiftID].push(row.StaffName);
+    });
+  }
+
+  const needMap = {};
+  STATE.shiftNeeds.forEach(n=>{ needMap[n.ShiftID+'_'+n.Weekday] = n; });
+
+  let html = `<table class="grid"><thead><tr><th>班別</th>${workingDates.map(d=>`<th>週${weekdayLabel(d.date)}<br>${shortDate(d.date)}</th>`).join('')}</tr></thead><tbody>`;
+  STATE.shifts.forEach(s=>{
+    html += `<tr><td style="text-align:left;font-weight:700;">${s.Name}<div class="mono meta" style="font-size:10px;">${s.StartTime}-${s.EndTime}</div></td>`;
+    workingDates.forEach(d=>{
+      const names = (draftAssignments[d.date] && draftAssignments[d.date][s.ShiftID]) || [];
+      const need = needMap[s.ShiftID+'_'+d.weekday];
+      const min = need? parseInt(need.MinStaff)||0 : 0;
+      const short = names.length < min;
+      html += `<td class="cell ${short?'short':''}" data-date="${d.date}" data-shift="${s.ShiftID}">
+        ${names.map(n=>`<span class="tag-name">${n}</span>`).join('')}
+        <div class="need-count">${names.length}${need?'/'+need.IdealStaff:''}</div>
+      </td>`;
+    });
+    html += `</tr>`;
+  });
+  html += `</tbody></table>`;
+  el.innerHTML = html;
+
+  [...el.querySelectorAll('td.cell')].forEach(td=>{
+    td.onclick = ()=>openCellEditor(td.dataset.date, td.dataset.shift);
+  });
+}
+
+function openCellEditor(date, shiftId){
+  const shift = STATE.shifts.find(s=>s.ShiftID===shiftId);
+  const current = draftAssignments[date][shiftId] || [];
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `
+    <div class="modal-backdrop"><div class="modal">
+      <h3>${shortDate(date)}（週${weekdayLabel(date)}）· ${shift.Name}</h3>
+      <div id="cellStaffList"></div>
+      <button class="btn ghost" id="closeCellBtn" style="margin-top:10px;width:100%;">關閉</button>
+    </div></div>
+  `;
+  const list = document.getElementById('cellStaffList');
+  STATE.staff.forEach(s=>{
+    const checked = current.includes(s.Name);
+    const row = document.createElement('label');
+    row.style.cssText='display:flex;align-items:center;gap:8px;padding:6px 0;font-weight:500;';
+    row.innerHTML = `<input type="checkbox" ${checked?'checked':''} style="width:auto;margin:0;"> ${s.Name}（${s.Type}）`;
+    row.querySelector('input').onchange = (e)=>{
+      let arr = draftAssignments[date][shiftId] || [];
+      if(e.target.checked){ if(!arr.includes(s.Name)) arr.push(s.Name); }
+      else { arr = arr.filter(n=>n!==s.Name); }
+      draftAssignments[date][shiftId] = arr;
+    };
+    list.appendChild(row);
+  });
+  document.getElementById('closeCellBtn').onclick = ()=>{
+    root.innerHTML='';
+    renderScheduleGrid(cycleWorkingDates(STATE.currentCycleStart));
+  };
+}
+
+/* ---- 自動排班演算法 ----
+   規則：
+   1. 每個人「第一順位」休假一定滿足（不排該人當天班）
+   2. PT 標記「想休」的日子也視為不可排
+   3. 依人力需求(理想人力優先，至少滿足最低)公平輪流分配剩餘人員
+   4. 人力不足只標記，不自動用第二順位遞補
+*/
+function generateDraftSchedule(workingDates){
+  const needMap = {};
+  STATE.shiftNeeds.forEach(n=>{ needMap[n.ShiftID+'_'+n.Weekday] = n; });
+
+  const offByDate = {}; // date -> Set(names)
+  STATE.leaveRequests.forEach(r=>{
+    if(r.Priority===1 || r.Priority==='PT'){
+      offByDate[r.Date] = offByDate[r.Date] || new Set();
+      offByDate[r.Date].add(r.StaffName);
+    }
+  });
+
+  const assignCount = {}; // name -> 已排班數（用於公平輪替）
+  STATE.staff.forEach(s=>assignCount[s.Name]=0);
+
+  const result = {};
+  workingDates.forEach(d=>{
+    result[d.date] = {};
+    const unavailable = offByDate[d.date] || new Set();
+    const availableStaff = STATE.staff.filter(s=>!unavailable.has(s.Name));
+
+    STATE.shifts.forEach(s=>{
+      const need = needMap[s.ShiftID+'_'+d.weekday];
+      const idealCount = need? (parseInt(need.IdealStaff)||0) : 0;
+      // 依目前已排班數由少到多排序，公平輪流
+      const pool = availableStaff.slice().sort((a,b)=>assignCount[a.Name]-assignCount[b.Name]);
+      const picked = pool.slice(0, idealCount);
+      picked.forEach(p=>assignCount[p.Name]++);
+      result[d.date][s.ShiftID] = picked.map(p=>p.Name);
+    });
+  });
+  return result;
+}
+
+/* ==================================================
+   Render 主控
+   ================================================== */
+function render(){
+  document.getElementById('tabStaffBtn').classList.toggle('active', STATE.view==='staff');
+  document.getElementById('tabAdminBtn').classList.toggle('active', STATE.view==='admin');
+  if(STATE.view==='staff') renderStaffView();
+  else renderAdminView();
+}
+
+/* ---------------- 啟動 ---------------- */
+ensureApiUrl(async ()=>{
+  try{
+    await loadCore();
+    render();
+  }catch(e){
+    document.getElementById('main').innerHTML = `<div class="card"><p class="flag">載入失敗：${e.message}</p><p class="hint">請確認 API 網址是否正確，或重新整理頁面。</p></div>`;
+  }
+});
+</script>
+</body>
+</html>
